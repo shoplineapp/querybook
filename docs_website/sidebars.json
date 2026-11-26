@@ -59,6 +59,7 @@
             "user_guide/github_integration",
             "user_guide/query_review",
             "user_guide/api_token",
+            "user_guide/agent_cli",
             "user_guide/faq"
         ],
         "Changelog": [
