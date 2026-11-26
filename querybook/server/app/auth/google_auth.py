@@ -10,6 +10,7 @@ from lib.logger import get_logger
 
 LOG = get_logger(__file__)
 
+
 class GoogleLoginManager(OAuthLoginManager):
     @property
     def oauth_config(self):
@@ -31,17 +32,17 @@ class GoogleLoginManager(OAuthLoginManager):
                 "https://www.googleapis.com/auth/bigquery",
             ],
         }
-    
+
     def _parse_user_profile(self, resp):
         user = resp.json()
         username = user["email"].split("@")[0]
         return username, user["email"]
-    
+
     def _get_authn_url(self):
         return self.oauth_session.authorization_url(
             self.oauth_config["authorization_url"],
             access_type="offline",
-            prompt="consent"
+            prompt="consent",
         )
 
     def _fetch_access_token(self, code):
@@ -82,7 +83,7 @@ class GoogleLoginManager(OAuthLoginManager):
                     refresh_token=token_resp.get("refresh_token"),
                     expires_in=token_resp.get("expires_in", 3600),
                     scope=",".join(self.oauth_config["scope"]),
-                    session=session
+                    session=session,
                 )
 
                 # Login the user

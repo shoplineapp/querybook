@@ -78,3 +78,25 @@ def fake_user(monkeypatch):
     monkeypatch.setattr(flask_login.utils, "_get_user", user)
 
     return user
+
+
+@pytest.fixture
+def google_oauth_user(db_engine):
+    from app.db import DBSession
+    from models.google_oauth import GoogleOAuthToken
+    from models.user import User
+
+    with DBSession() as session:
+        user = User(
+            username="oauth-regression", email="oauth-regression@example.invalid"
+        )
+        session.add(user)
+        session.commit()
+        uid = user.id
+
+    yield uid
+
+    with DBSession() as session:
+        session.query(GoogleOAuthToken).filter_by(uid=uid).delete()
+        session.query(User).filter_by(id=uid).delete()
+        session.commit()

@@ -40,6 +40,7 @@ import {
     scrollToCell,
 } from 'lib/data-doc/data-doc-utils';
 import { replaceDataDoc, searchDataDocCells } from 'lib/data-doc/search';
+import { PythonContext } from 'lib/python/python-provider';
 import { sendConfirm, setBrowserTitle } from 'lib/querybookUI';
 import history from 'lib/router-history';
 import { copy, sanitizeUrlTitle } from 'lib/utils';
@@ -77,6 +78,8 @@ type IProps = IOwnProps & DataDocStateProps & DataDocDispatchProps;
 
 interface IState {
     focusedCellIndex?: number;
+    // The last focused cell is either the currently focused cell or the previous focused cell that lost focus
+    lastFocusedCellIndex?: number;
     errorObj?: React.ReactChild;
     // indicates whether or not datadoc is connected to websocket
     connected: boolean;
@@ -89,9 +92,10 @@ interface IState {
 }
 
 class DataDocComponent extends React.PureComponent<IProps, IState> {
-    public readonly state = {
+    public readonly state: IState = {
         errorObj: null,
         focusedCellIndex: null,
+        lastFocusedCellIndex: null,
         highlightCellIndex: null,
         fullScreenCellIndex: null,
 
@@ -162,9 +166,12 @@ class DataDocComponent extends React.PureComponent<IProps, IState> {
     @bind
     public focusCellAt(index: number) {
         this.setState(
-            {
+            (prevState) => ({
                 focusedCellIndex: index,
-            },
+                // Do not clear the last focused cell on blur
+                lastFocusedCellIndex:
+                    index == null ? prevState.lastFocusedCellIndex : index,
+            }),
             () => {
                 this.updateDocCursor(index);
                 this.updateDocUrl();
@@ -274,6 +281,19 @@ class DataDocComponent extends React.PureComponent<IProps, IState> {
         if (index !== this.state.focusedCellIndex) {
             this.focusCellAt(index);
         }
+    }
+
+    @bind
+    public getLastFocusedCell(): IDataCell | null {
+        const index = this.state.lastFocusedCellIndex;
+        if (
+            index == null ||
+            !this.props.dataDoc?.dataDocCells ||
+            index >= this.props.dataDoc.dataDocCells.length
+        ) {
+            return null;
+        }
+        return this.props.dataDoc.dataDocCells[index];
     }
 
     @bind
@@ -524,6 +544,7 @@ class DataDocComponent extends React.PureComponent<IProps, IState> {
             onDownKeyPressed: (index: number) => this.focusCellAt(index + 1),
             onFocus: this.onCellFocus,
             onBlur: this.onCellBlur,
+            getLastFocusedCell: this.getLastFocusedCell,
         };
     }
 
@@ -838,6 +859,7 @@ class DataDocComponent extends React.PureComponent<IProps, IState> {
                 this.setState({
                     defaultCollapseAllCells: null,
                     focusedCellIndex: null,
+                    lastFocusedCellIndex: null,
 
                     // Sharing State
                     cellIdToExecutionId: {},
@@ -998,7 +1020,68 @@ function mapDispatchToProps(dispatch: Dispatch) {
     };
 }
 
+// Function component that adds variable injection functionality
+const DataDocWithVariableInjection: React.FC<IProps> = (props) => {
+    const { injectVariables } = React.useContext(PythonContext);
+
+    // Helper function to convert variables to Python format
+    const convertVariablesToPythonFormat = React.useCallback(
+        (variables: IDataDocMeta['variables']): Record<string, any> => {
+            const pythonVariables: Record<string, any> = {};
+
+            if (variables) {
+                for (const variable of variables) {
+                    if (variable.name && variable.value !== undefined) {
+                        pythonVariables[variable.name] = variable.value;
+                    }
+                }
+            }
+
+            return pythonVariables;
+        },
+        []
+    );
+
+    // Function to inject DataDoc variables into Python runtime
+    const injectDataDocVariables = React.useCallback(async () => {
+        if (
+            props.dataDoc &&
+            props.dataDoc.meta &&
+            props.dataDoc.meta.variables
+        ) {
+            const pythonVariables = convertVariablesToPythonFormat(
+                props.dataDoc.meta.variables
+            );
+
+            if (Object.keys(pythonVariables).length > 0) {
+                try {
+                    await injectVariables(props.docId, pythonVariables);
+                } catch (error) {
+                    console.warn(
+                        'Failed to inject datadoc variables into Python runtime:',
+                        error
+                    );
+                }
+            }
+        }
+    }, [
+        props.dataDoc?.meta?.variables,
+        props.docId,
+        injectVariables,
+        convertVariablesToPythonFormat,
+    ]);
+
+    // Effect to inject variables when dataDoc or its variables change
+    React.useEffect(() => {
+        injectDataDocVariables();
+    }, [injectDataDocVariables]);
+
+    return <DataDocComponent {...props} />;
+};
+
+// Export the connected component - using minimal type assertion for React-Redux compatibility
 export const DataDoc = connect(
     mapStateToProps,
     mapDispatchToProps
-)(DataDocComponent);
+    // @ts-ignore: React-Redux connect has complex generic inference that doesn't work well with wrapped function components
+)(DataDocWithVariableInjection);

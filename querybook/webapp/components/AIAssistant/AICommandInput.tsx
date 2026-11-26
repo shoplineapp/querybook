@@ -29,6 +29,7 @@ interface AICommandInputProps {
     onMentionedTablesChange: (tables: string[]) => void;
     onSubmit: () => void;
     cancelGeneration: () => void;
+    onViewResult?: () => void;
     ref: React.Ref<IResizableTextareaHandles>;
 }
 
@@ -76,6 +77,7 @@ export const AICommandInput: React.FC<AICommandInputProps> = forwardRef(
             onMentionedTablesChange,
             onSubmit,
             cancelGeneration,
+            onViewResult,
         },
         ref
     ) => {
@@ -248,12 +250,11 @@ export const AICommandInput: React.FC<AICommandInputProps> = forwardRef(
                     onKeyDown={onKeyDown}
                     style={mentionInputStyle}
                     placeholder={
-                        command
-                            ? command.hint
-                            : `Ask AI to generate/edit the query. Type @ to select a table. Type / to see more commands. Type ${KeyMap.aiCommandBar.openCommands.key} to reset the command.`
+                        command ? command.hint : 'Ask AI to edit the query'
                     }
                     onBlur={() => setShowCommands(false)}
                     inputRef={textareaRef}
+                    className="mention-input"
                 >
                     <Mention
                         markup={`{{@__id__}}`}
@@ -300,13 +301,22 @@ export const AICommandInput: React.FC<AICommandInputProps> = forwardRef(
                         </div>
                     </Popover>
                 )}
-                {running && (
+                {running ? (
                     <Button
                         title="Stop"
                         color="cancel"
                         onClick={cancelGeneration}
                         className="button"
                     />
+                ) : (
+                    onViewResult && (
+                        <Button
+                            title="View"
+                            color="confirm"
+                            onClick={onViewResult}
+                            className="button"
+                        />
+                    )
                 )}
             </div>
         );

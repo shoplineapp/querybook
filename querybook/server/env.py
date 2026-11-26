@@ -84,6 +84,10 @@ class QuerybookSettings(object):
     AUTH_BACKEND = get_env_config("AUTH_BACKEND")
     LOGS_OUT_AFTER = int(get_env_config("LOGS_OUT_AFTER"))
 
+    # Safe environments/engines for deployment-specific restrictions.
+    SAFE_ENVIRONMENTS = get_env_config("SAFE_ENVIRONMENTS", optional=True) or []
+    SAFE_QUERY_ENGINES = get_env_config("SAFE_QUERY_ENGINES", optional=True) or []
+
     OAUTH_CLIENT_ID = get_env_config("OAUTH_CLIENT_ID")
     OAUTH_CLIENT_SECRET = get_env_config("OAUTH_CLIENT_SECRET")
     OAUTH_AUTHORIZATION_URL = get_env_config("OAUTH_AUTHORIZATION_URL")

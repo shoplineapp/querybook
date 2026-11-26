@@ -1,6 +1,7 @@
 from typing import Dict, List
-from logic import metastore as logic
+
 from app.db import with_session
+from logic import metastore as logic
 
 
 class MetastoreTableACLChecker(object):
