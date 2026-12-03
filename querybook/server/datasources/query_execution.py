@@ -45,6 +45,7 @@ from logic.query_execution_permission import (
     get_default_user_environment_by_execution_id,
 )
 from lib.config import get_config_value
+from lib.query_executor.executor_factory import get_client_setting_override_from_hook
 from lib.query_analysis.validation.all_validators import get_validator_by_name
 from lib.query_analysis.transpilation.all_transpilers import (
     ALL_TRANSPILERS,
@@ -88,7 +89,9 @@ def process_query_execution_metadata(
     return data_doc
 
 
-def initiate_query_execution(query_execution, uid, peer_review_params, session):
+def initiate_query_execution(
+    query_execution, uid, peer_review_params, session, session_props=None
+):
     """Initiate the query execution based on peer_review_params."""
     # Initiate peer review workflow
     if peer_review_params:
@@ -101,9 +104,11 @@ def initiate_query_execution(query_execution, uid, peer_review_params, session):
     # Start immediate execution
     else:
         run_query_task.apply_async(
-            args=[
-                query_execution.id,
-            ]
+            kwargs={
+                "query_execution_id": query_execution.id,
+                "session_props": session_props,
+                "client_setting_override": get_client_setting_override_from_hook(),
+            },
         )
 
 
@@ -115,6 +120,7 @@ def create_query_execution(
     data_cell_id: Optional[int] = None,
     originator: Optional[str] = None,
     peer_review_params: Optional[PeerReviewParamsDict] = None,
+    session_props: Optional[Dict] = None,
 ):
     """
     Creates a new QueryExecution.
@@ -126,6 +132,7 @@ def create_query_execution(
         data_cell_id (int, optional): ID of the DataDoc cell to associate with.
         originator (str, optional): Identifier for the originator of the request.
         peer_review_params (dict, optional): Parameters for peer review workflow.
+        session_props (dict, optional): Session properties for the execution.
 
     Returns:
         dict: A dictionary representation of the created QueryExecution.
@@ -160,6 +167,7 @@ def create_query_execution(
                 uid=uid,
                 peer_review_params=peer_review_params,
                 session=session,
+                session_props=session_props,
             )
 
             query_execution_dict = query_execution.to_dict(with_query_review=True)
@@ -652,9 +660,17 @@ def add_query_execution_viewer(execution_id, uid):
     return viewer.to_dict()
 
 
-@register("/query_execution_viewer/<int:id>/", methods=["DELETE"])
-def delete_query_execution_viewer(id):
-    return QueryExecutionViewer.delete(id)
+@register("/query_execution_viewer/<int:execution_id>/", methods=["DELETE"])
+def delete_query_execution_viewer(execution_id):
+    with DBSession() as session:
+        viewer = QueryExecutionViewer.get(id=execution_id, session=session)
+        api_assert(
+            viewer is not None,
+            "Invalid query execution viewer",
+            status_code=RESOURCE_NOT_FOUND_STATUS_CODE,
+        )
+        verify_query_execution_owner(viewer.query_execution_id, session=session)
+        return QueryExecutionViewer.delete(viewer.id, session=session)
 
 
 @register("/query_execution/<int:execution_id>/viewer/", methods=["GET"])

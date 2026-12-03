@@ -19,7 +19,7 @@ def create_or_update_google_oauth_token(
     refresh_token: str = None,
     expires_in: int = 3600,
     scope: str = None,
-    session=None
+    session=None,
 ) -> GoogleOAuthToken:
     """Create or update Google OAuth token for a user"""
 
@@ -27,7 +27,9 @@ def create_or_update_google_oauth_token(
     expires_at = datetime.utcnow() + timedelta(seconds=expires_in)
 
     # Check if token already exists
-    oauth_token = session.query(GoogleOAuthToken).filter(GoogleOAuthToken.uid == uid).first()
+    oauth_token = (
+        session.query(GoogleOAuthToken).filter(GoogleOAuthToken.uid == uid).first()
+    )
 
     if oauth_token:
         # Update existing token
@@ -45,7 +47,7 @@ def create_or_update_google_oauth_token(
             access_token=access_token,
             refresh_token=refresh_token,
             expires_at=expires_at,
-            scope=scope
+            scope=scope,
         )
         session.add(oauth_token)
 
@@ -56,7 +58,9 @@ def create_or_update_google_oauth_token(
 @with_session
 def delete_google_oauth_token(uid: int, session=None) -> bool:
     """Delete Google OAuth token for a user"""
-    oauth_token = session.query(GoogleOAuthToken).filter(GoogleOAuthToken.uid == uid).first()
+    oauth_token = (
+        session.query(GoogleOAuthToken).filter(GoogleOAuthToken.uid == uid).first()
+    )
     if oauth_token:
         session.delete(oauth_token)
         session.commit()
@@ -73,12 +77,16 @@ def get_google_credentials_for_user(uid: int) -> Optional[Dict]:
         print(f"DEBUG: No OAuth token found for user {uid}")
         return None
 
-    print(f"DEBUG: Found OAuth token for user {uid}, token exists: {bool(oauth_token.access_token)}")
+    print(
+        f"DEBUG: Found OAuth token for user {uid}, token exists: {bool(oauth_token.access_token)}"
+    )
     credentials_dict = oauth_token.get_credentials_dict()
-    credentials_dict.update({
-        "client_id": QuerybookSettings.OAUTH_CLIENT_ID,
-        "client_secret": QuerybookSettings.OAUTH_CLIENT_SECRET,
-    })
+    credentials_dict.update(
+        {
+            "client_id": QuerybookSettings.OAUTH_CLIENT_ID,
+            "client_secret": QuerybookSettings.OAUTH_CLIENT_SECRET,
+        }
+    )
 
     return credentials_dict
 
@@ -91,7 +99,10 @@ def refresh_google_token_if_needed(uid: int) -> Optional[GoogleOAuthToken]:
         return oauth_token
 
     # Check if token expires within 5 minutes
-    if oauth_token.expires_at and (oauth_token.expires_at - datetime.utcnow()).total_seconds() < 300:
+    if (
+        oauth_token.expires_at
+        and (oauth_token.expires_at - datetime.utcnow()).total_seconds() < 300
+    ):
         try:
             import requests
             from env import QuerybookSettings
@@ -104,7 +115,7 @@ def refresh_google_token_if_needed(uid: int) -> Optional[GoogleOAuthToken]:
                     "client_secret": QuerybookSettings.OAUTH_CLIENT_SECRET,
                     "refresh_token": oauth_token.refresh_token,
                     "grant_type": "refresh_token",
-                }
+                },
             )
 
             if response.status_code == 200:
@@ -114,7 +125,7 @@ def refresh_google_token_if_needed(uid: int) -> Optional[GoogleOAuthToken]:
                     access_token=token_data["access_token"],
                     refresh_token=oauth_token.refresh_token,  # Keep existing refresh token
                     expires_in=token_data.get("expires_in", 3600),
-                    scope=oauth_token.scope
+                    scope=oauth_token.scope,
                 )
         except Exception:
             # If refresh fails, return the existing token and let the BigQuery client handle it
