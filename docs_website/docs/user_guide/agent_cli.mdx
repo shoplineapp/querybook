@@ -1,0 +1,104 @@
+---
+id: agent_cli
+title: Agent Query CLI
+sidebar_label: Agent Query CLI
+---
+
+The CLI runs SQL through Querybook's existing query engines and records executions in Querybook history. It needs Python 3.10 or later and uses only the Python standard library. It does not need database credentials or the Querybook server's Python dependencies.
+
+## Configure access
+
+Create an [API access token](api_token.mdx). Save it to a private file outside the repository, readable only by your user (for example, mode `0600`). Set the Querybook host and token file path:
+
+```bash
+export QUERYBOOK_HOST=https://querybook.example.com
+export QUERYBOOK_TOKEN_FILE=/path/to/private/querybook-token
+python3 querybook/scripts/querybook_cli.py environments
+```
+
+Use `--host` and `--token-file` before the command to override these environment variables. Only the token file's path goes in an environment variable; the token is read from that file and sent in the `api-access-token` header. For local development, an HTTP host on loopback such as `http://127.0.0.1:10002` is supported. Other hosts require HTTPS.
+
+On macOS, a token already saved in Keychain can be supplied without copying it to a regular file. In bash or zsh, replace `your-querybook-token-service` with the service name:
+
+```bash
+python3 querybook/scripts/querybook_cli.py --host https://querybook.example.com \
+  --token-file <(security find-generic-password -a "$USER" -s your-querybook-token-service -w) \
+  environments
+```
+
+The CLI does not invoke Keychain, generate tokens, or log in for you. Regenerating a token in Querybook disables that user's previous tokens.
+
+### Teleport applications
+
+Log in to the application with `tsh`, then pass its certificate and key paths. Replace `your-querybook-app` with the Teleport application name:
+
+```bash
+tsh apps login your-querybook-app
+python3 querybook/scripts/querybook_cli.py \
+  --host "$(tsh apps config your-querybook-app --format=uri)" \
+  --cert "$(tsh apps config your-querybook-app --format=cert)" \
+  --key "$(tsh apps config your-querybook-app --format=key)" \
+  environments
+```
+
+The certificate, key, and optional CA paths can also be set through `QUERYBOOK_CERT`, `QUERYBOOK_KEY`, and `QUERYBOOK_CA`. Explicit `--cert`, `--key`, and `--ca` flags override those defaults. Add `--ca /path/to/ca.pem` if the proxy requires a custom CA. Certificate and hostname verification stay enabled. A redirect is reported as an error; the token is never forwarded to a redirected URL. Renew expired credentials through `tsh apps login` before retrying. See the [Teleport API access guide](https://goteleport.com/docs/enroll-resources/application-access/protect-apps/api-access/).
+
+## Discover engines and query
+
+```bash
+python3 querybook/scripts/querybook_cli.py environments
+python3 querybook/scripts/querybook_cli.py engines --environment-id 1
+python3 querybook/scripts/querybook_cli.py query --engine reader --sql 'SELECT 1 AS value'
+python3 querybook/scripts/querybook_cli.py query --engine-id 2 --sql 'SELECT 1 AS value'
+python3 querybook/scripts/querybook_cli.py query --engine-id 2 --file analysis.sql
+printf 'SELECT 1 AS value' | python3 querybook/scripts/querybook_cli.py query --engine-id 2
+```
+
+`environments` returns environments the user can access. `engines` returns their engine metadata, which can include engines the token is forbidden to use. Listing an engine does not certify it is read-only or token-accessible.
+
+Choose either `--engine NAME` or `--engine-id ID`. Names are matched exactly across accessible environments; the same engine appearing in several environments is counted once. Querybook’s model requires globally unique engine names. If no engine matches, or the API returns multiple matching IDs, the CLI reports `engine_not_found` or `ambiguous_engine` with `error.candidates` and submits no SQL. Name resolution does not bypass token engine restrictions.
+
+`query` submits SQL, waits for completion, and retrieves each statement's results. `--limit N` sets the returned data rows per statement (default: 1000); the server enforces its configured maximum. A file or stdin is sent as SQL without template substitution.
+
+For asynchronous use, submit once and keep the execution ID from `data.id`:
+
+```bash
+python3 querybook/scripts/querybook_cli.py query --engine-id 2 --sql 'SELECT 1' --no-wait
+python3 querybook/scripts/querybook_cli.py status 123
+python3 querybook/scripts/querybook_cli.py results 123 --limit 1000
+python3 querybook/scripts/querybook_cli.py error 123
+python3 querybook/scripts/querybook_cli.py cancel 123
+```
+
+`query` polls every two seconds. `--wait-timeout` sets the waiting deadline in seconds (default: 300). The global `--request-timeout` sets the HTTP request timeout (default: 30 seconds). A waiting error includes `execution_id` so you can resume with `status` and `results`, and suggests `cancel ID`; it does not cancel the server execution. A failed POST connection may still have submitted the query: check Querybook history before submitting again. Interrupted HTTP response bodies produce a `connection` error, with `execution_id` when already known. A POST response interruption also includes the submission warning. The CLI does not automatically retry POST requests.
+
+`cancel` requests cancellation through Querybook and returns `cancel_requested:true` when accepted. You can cancel your own active executions subject to the same engine permissions. Cancellation is asynchronous: check `status` afterward. Existing server behavior can lose a cancellation request while progress updates arrive, so an execution may finish or need another cancellation request. Even a `cancel` status does not guarantee that the database immediately stopped its work; interruption support depends on the executor.
+
+## JSON output
+
+Except for `--help`, each invocation prints one JSON object to stdout. Success uses `{"ok":true,"data":...}`. Failures use `{"ok":false,"error":{"type":"http","message":"...","http_status":403}}`, with `execution_id` when known. Exit codes are `0` for a successful command, `1` for an operation failure, and `2` for invalid arguments.
+
+`status` preserves Querybook's numeric status and adds `status_name`: `0 initialized`, `1 delivered`, `2 running`, `3 done`, `4 error`, `5 cancel`, `6 pending_review`, and `7 rejected`. Fetching status or error is a successful command even if the SQL failed. A waiting `query` exits with a failure for error, cancellation, or rejection. A pending review is returned to the caller without waiting for human approval. `results` reports `not_ready` until the execution is done.
+
+Completed queries return `data.execution` and `data.statements`. Each statement has:
+
+| Field              | Meaning                                                                  |
+| ------------------ | ------------------------------------------------------------------------ |
+| `statement_id`     | Querybook statement execution ID                                         |
+| `columns`          | Column names, preserving duplicates                                      |
+| `rows`             | Arrays of CSV values, preserving strings rather than inferring SQL types |
+| `row_count`        | Number of data rows returned by this invocation                          |
+| `stored_row_count` | Number of data rows saved by Querybook, excluding the CSV header         |
+| `truncated`        | Whether more saved rows exist than this invocation returned              |
+| `has_result`       | Whether the statement has a saved result set                             |
+
+Statements are ordered by their SQL position. A query with zero matching rows retains its column names. A statement with no saved result set has empty columns/rows and `has_result:false`. Querybook may limit saved results independently; `stored_row_count` is not a guarantee of the database's full result size.
+
+## Enable read-only token queries
+
+An administrator must configure **both** of these layers before giving an agent access:
+
+1. Set a nonempty `SAFE_QUERY_ENGINES` list containing only approved read-only engine IDs. For an environment variable, use a JSON list such as `SAFE_QUERY_ENGINES='[2,5]'`. The included `plugins/access_control_plugin` denies token requests outside this list while allowing ordinary browser sessions through the normal Querybook permission checks. The Dockerfile already includes this plugin directory in `PYTHONPATH`; custom deployments must ensure that the same plugin is loaded. An empty or unset list allows all engines under the upstream permission mechanism.
+2. Configure every listed engine with a database identity that can read the intended data and cannot write data or change schema. The allowlist does not inspect SQL or change database grants. Verify denied writes and DDL against disposable data before use.
+
+The server checks engine access when submitting SQL and fetching execution status, results, and errors, and requesting cancellation. The engine/environment lists and history search are not filtered by the engine allowlist. This is not a token scope that makes every Querybook API read-only; the token still authenticates as its owner. Use an appropriate non-admin account. The CLI exposes query/discovery commands, not account or engine administration.
