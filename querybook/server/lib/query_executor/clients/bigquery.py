@@ -6,7 +6,15 @@ from google.cloud.bigquery import Client
 
 
 class BigQueryClient(ClientBaseClass):
-    def __init__(self, auth_method="service_account", project_id=None, google_credentials_json=None, user_oauth_credentials=None, *args, **kwargs):
+    def __init__(
+        self,
+        auth_method="service_account",
+        project_id=None,
+        google_credentials_json=None,
+        user_oauth_credentials=None,
+        *args,
+        **kwargs,
+    ):
         from google.cloud.bigquery import dbapi, Client
 
         if auth_method == "google_sso" and user_oauth_credentials:
@@ -15,28 +23,36 @@ class BigQueryClient(ClientBaseClass):
                 cred = Credentials(
                     token=user_oauth_credentials["token"],
                     refresh_token=user_oauth_credentials.get("refresh_token"),
-                    token_uri=user_oauth_credentials.get("token_uri", "https://oauth2.googleapis.com/token"),
+                    token_uri=user_oauth_credentials.get(
+                        "token_uri", "https://oauth2.googleapis.com/token"
+                    ),
                     client_id=user_oauth_credentials.get("client_id"),
                     client_secret=user_oauth_credentials.get("client_secret"),
-                    scopes=user_oauth_credentials.get("scopes", [])
+                    scopes=user_oauth_credentials.get("scopes", []),
                 )
 
                 # Use project_id from configuration
                 if not project_id:
-                    raise ValueError("project_id is required when using Google SSO authentication")
+                    raise ValueError(
+                        "project_id is required when using Google SSO authentication"
+                    )
 
                 client = Client(credentials=cred, project=project_id)
-                
+
             except Exception as e:
                 if auth_method == "google_sso":
                     # Don't fallback to service account if explicitly configured for SSO
                     raise ValueError(f"Google SSO authentication failed: {e}")
                 else:
                     # Fallback to service account
-                    client = self._create_service_account_client(google_credentials_json, project_id)
+                    client = self._create_service_account_client(
+                        google_credentials_json, project_id
+                    )
 
         else:
-            client = self._create_service_account_client(google_credentials_json, project_id)
+            client = self._create_service_account_client(
+                google_credentials_json, project_id
+            )
 
         self._conn = dbapi.connect(client=client)
         super(BigQueryClient, self).__init__()

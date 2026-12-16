@@ -42,7 +42,7 @@ RUN pip install -r requirements/base.txt \
     fi
 
 COPY package.json yarn.lock ./
-RUN yarn install --pure-lockfile 
+RUN yarn install --pure-lockfile
 
 # Copy everything else
 COPY . .

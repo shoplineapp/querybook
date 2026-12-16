@@ -14,7 +14,9 @@ class GoogleOAuthToken(CRUDMixin, Base):
     __table_args__ = {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"}
 
     id = sql.Column(sql.Integer, primary_key=True)
-    uid = sql.Column(sql.Integer, sql.ForeignKey("user.id", ondelete="CASCADE"), unique=True)
+    uid = sql.Column(
+        sql.Integer, sql.ForeignKey("user.id", ondelete="CASCADE"), unique=True
+    )
 
     access_token = sql.Column(sql.Text, nullable=False)
     refresh_token = sql.Column(sql.Text)
@@ -44,6 +46,7 @@ class GoogleOAuthToken(CRUDMixin, Base):
         if not self.expires_at:
             return False
         from datetime import datetime
+
         return datetime.utcnow() > self.expires_at
 
     def get_credentials_dict(self):
